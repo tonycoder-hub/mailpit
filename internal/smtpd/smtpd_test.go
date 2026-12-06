@@ -168,6 +168,28 @@ func TestCmdMAILAfterRCPT(t *testing.T) {
 	_ = conn.Close()
 }
 
+func TestCmdMAILAfterMAILBeforeRCPT(t *testing.T) {
+	conn := newConn(t, &Server{})
+
+	// Send EHLO, expect greeting
+	cmdCode(t, conn, "EHLO host.example.com", "250")
+
+	// Send MAIL FROM
+	cmdCode(t, conn, "MAIL FROM:<a@x>", "250")
+
+	// MAIL FROM must not be repeated before RCPT in the same transaction
+	cmdCode(t, conn, "MAIL FROM:<c@x>", "503")
+
+	// RSET to clear the transaction
+	cmdCode(t, conn, "RSET", "250")
+
+	// Now the MAIL FROM should be accepted
+	cmdCode(t, conn, "MAIL FROM:<c@x>", "250")
+
+	cmdCode(t, conn, "QUIT", "221")
+	_ = conn.Close()
+}
+
 func TestCmdRSET(t *testing.T) {
 	conn := newConn(t, &Server{})
 	cmdCode(t, conn, "EHLO host.example.com", "250")
@@ -194,11 +216,14 @@ func TestCmdMAIL(t *testing.T) {
 	cmdCode(t, conn, "MAIL FROM:  ", "501")
 	// MAIL with DSN-style FROM arg should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM:<>", "250")
+	cmdCode(t, conn, "RSET", "250")
 	// MAIL with valid FROM arg should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com>", "250")
 
+	cmdCode(t, conn, "RSET", "250")
 	// MAIL with seemingly valid but noncompliant FROM arg (single space after the colon) should be tolerated and should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM: <sender@example.com>", "250")
+	cmdCode(t, conn, "RSET", "250")
 	// MAIL with seemingly valid but noncompliant FROM arg (double space after the colon) should return 501 syntax error
 	cmdCode(t, conn, "MAIL FROM:  <sender@example.com>", "501")
 
@@ -218,15 +243,20 @@ func TestCmdMAIL(t *testing.T) {
 
 	// RFC 5321 §4.1.2: quoted local-parts may contain SP and other qtextSMTP chars (issue #731)
 	cmdCode(t, conn, `MAIL FROM:<"odd user"@example.com>`, "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, `MAIL FROM:<"odd"@example.com>`, "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, `MAIL FROM:<"a@b"@example.com>`, "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, `MAIL FROM:<"odd\user"@example.com>`, "250")
+	cmdCode(t, conn, "RSET", "250")
 	// but CR and NUL are still rejected inside a quoted-string (GHSA-54wq-72mp-cq7c)
 	cmdCode(t, conn, "MAIL FROM:<\"odd\ruser\"@example.com>", "553")
 	cmdCode(t, conn, "MAIL FROM:<\"odd\x00user\"@example.com>", "553")
 
 	// MAIL with valid SIZE parameter should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> SIZE=1000", "250")
+	cmdCode(t, conn, "RSET", "250")
 
 	// MAIL with bad size parameter should return 501 syntax error
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> SIZE=", "501")
@@ -235,19 +265,30 @@ func TestCmdMAIL(t *testing.T) {
 
 	// MAIL with BODY and SIZE parameters (space-separated per RFC 5321)
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> BODY=8BITMIME", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> BODY=8BITMIME SIZE=1000", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> SIZE=1000 BODY=8BITMIME", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> BODY=8BITMIME SIZE=foo", "501")
 
 	// MAIL with valid AUTH parameter should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=<>", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=username", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=user@example.com", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=user+2Bname", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> SIZE=1000 AUTH=username", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=username SIZE=1000", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> BODY=8BITMIME SIZE=1000 AUTH=username", "250")
+	cmdCode(t, conn, "RSET", "250")
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=username BODY=8BITMIME SIZE=1000", "250")
+	cmdCode(t, conn, "RSET", "250")
 
 	// MAIL with invalid AUTH parameter must return 501 syntax error
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> AUTH=", "501")
@@ -267,6 +308,7 @@ func TestCmdMAILMaxSize(t *testing.T) {
 
 	// MAIL with no size parameter should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com>", "250")
+	cmdCode(t, conn, "RSET", "250")
 
 	// MAIL with bad size parameter should return 501 syntax error
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> SIZE=", "501")
@@ -275,12 +317,15 @@ func TestCmdMAILMaxSize(t *testing.T) {
 
 	// MAIL with size parameter zero should return 250 Ok
 	cmdCode(t, conn, "MAIL FROM:<sender@example.com> SIZE=0", "250")
+	cmdCode(t, conn, "RSET", "250")
 
 	// MAIL below the maximum size should return 250 Ok
 	cmdCode(t, conn, fmt.Sprintf("MAIL FROM:<sender@example.com> SIZE=%d", maxSize-1), "250")
+	cmdCode(t, conn, "RSET", "250")
 
 	// MAIL matching the maximum size should return 250 Ok
 	cmdCode(t, conn, fmt.Sprintf("MAIL FROM:<sender@example.com> SIZE=%d", maxSize), "250")
+	cmdCode(t, conn, "RSET", "250")
 
 	// MAIL above the maximum size should return a maximum size exceeded error.
 	cmdCode(t, conn, fmt.Sprintf("MAIL FROM:<sender@example.com> SIZE=%d", maxSize+1), "552")

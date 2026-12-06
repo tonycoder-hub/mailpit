@@ -55,6 +55,8 @@ func TestRefusedMailEndsTheTransaction(t *testing.T) {
 
 			cl.cmd("EHLO x", "250")
 			cl.cmd("MAIL FROM:<first@b.test>", "250")
+			// End the open transaction so the refused MAIL is a new command.
+			cl.cmd("RSET", "250")
 			cl.cmd(tc.mail, tc.code)
 
 			// there is no transaction
@@ -75,7 +77,7 @@ func TestRefusedMailEndsTheTransaction(t *testing.T) {
 	}
 }
 
-// Control: a second MAIL which is accepted replaces the first, and a MAIL which is refused because a transaction is
+// Control: RSET allows another MAIL, and a MAIL which is refused because a transaction is
 // in progress (nested) does not end it.
 func TestAcceptedAndNestedMail(t *testing.T) {
 	rec := &senderRecorder{}
@@ -84,7 +86,8 @@ func TestAcceptedAndNestedMail(t *testing.T) {
 
 	cl.cmd("EHLO x", "250")
 	cl.cmd("MAIL FROM:<first@b.test>", "250")
-	cl.cmd("MAIL FROM:<second@b.test>", "250") // replaces the first
+	cl.cmd("RSET", "250")
+	cl.cmd("MAIL FROM:<second@b.test>", "250") // a new transaction after RSET
 	cl.cmd("RCPT TO:<c@d.test>", "250")
 
 	cl.cmd("MAIL FROM:<nested@b.test>", "503") // refused, the transaction goes on
@@ -106,6 +109,7 @@ func TestChaosRefusedMailEndsTheTransaction(t *testing.T) {
 
 	cl.cmd("EHLO x", "250")
 	cl.cmd("MAIL FROM:<first@b.test>", "250")
+	cl.cmd("RSET", "250")
 
 	// the settings are global, so they are put back once the session has ended
 	origEnabled, origTriggers := chaos.Enabled, chaos.Get()

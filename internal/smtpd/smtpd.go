@@ -654,7 +654,9 @@ loop:
 				s.writef("503 5.5.1 Bad sequence of commands (HELO/EHLO required before MAIL)")
 				break
 			}
-			if to != nil {
+			// A transaction is already open once MAIL has been accepted, even before any RCPT
+			// (RFC 5321 section 4.1.4). gotFROM covers MAIL FROM:<> as well as a normal sender.
+			if to != nil || gotFROM {
 				s.writef("503 5.5.1 Bad sequence of commands (RSET/HELO/EHLO required before MAIL)")
 				break
 			}
